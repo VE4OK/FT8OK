@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The radios that open FT8OK when plugged in: Android lists the app in its
+  "Open with" sheet for these USB devices, and choosing it grants access to the
+  device until it is unplugged, with no separate permission dialog.
+
+  IC-7300 CAT port: Silicon Labs CP2102, 0x10C4:0xEA60 (verified by enumeration).
+  These are the chip's generic IDs, so any CP2102 device
+  (a car scanner cable, say) offers the app too; the radio code then finds nothing
+  it can talk to and the app runs receive-only, as it does with no radio.
+  Values are decimal: 0x10C4 = 4292, 0xEA60 = 60000.
+-->
+<resources>
+    <usb-device vendor-id="4292" product-id="60000" />
+</resources>

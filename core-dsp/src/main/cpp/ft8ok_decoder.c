@@ -306,10 +306,26 @@ typedef struct
     ftx_message_t message;
     float time_sec;
     float freq_hz;
+    float level_db; /* mean waterfall level along its tones, to tell copies apart */
+    int line;       /* its line in this decode_window call's output, or -1 */
+    int score;
 } known_message_t;
 
 static known_message_t g_known[kMaxDecodedMessages];
 static int g_known_count = 0;
+
+/*
+ * The same message again, at least kCopyApartTones tone spacings from every place it was
+ * already decoded: a separate signal, not the same one found at a neighbouring offset.
+ * Seen on air as copies about 120 Hz apart from a single sender, around 20 dB under the
+ * real signal (hum, inferred), and rarely as two transmitters. The strongest copy is the
+ * one reported; every copy is taken out by nativeDecodeDeeper, once.
+ */
+#define kMaxCopies 64
+static const float kCopyApartTones = 2.0f;
+static known_message_t g_copies[kMaxCopies];
+static int g_copy_of[kMaxCopies]; /* the g_known entry each copy repeats */
+static int g_copy_count = 0;
 static int g_known_samples = 0;
 static float g_known_mark[2];
 static double g_decode_ms = 0;
@@ -321,6 +337,103 @@ static double now_ms(void)
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1000.0 + t.tv_nsec / 1e6;
+}
+
+/*
+ * How strong a decoded candidate is: the mean waterfall level, in dB, of the tone its
+ * message sends in each symbol. Only compared between copies of one message in one
+ * waterfall, so its zero means nothing. Not the sync score, which rewards a clean
+ * signal: a distorted signal can score below a copy of itself 20 dB weaker.
+ */
+static float signal_level_db(const ftx_waterfall_t* wf, const ftx_candidate_t* cand, const ftx_message_t* msg)
+{
+    uint8_t tones[FT4_NN]; /* the longer of the two */
+    int first, count;
+    if (g_protocol == FTX_PROTOCOL_FT4)
+    {
+        /* The waterfall's first symbol is the first sync symbol, after the ramp. */
+        ft4_encode(msg->payload, tones);
+        first = 1;
+        count = FT4_NN - 2;
+    }
+    else
+    {
+        ft8_encode(msg->payload, tones);
+        first = 0;
+        count = FT8_NN;
+    }
+    int base = cand->time_offset;
+    base = base * wf->time_osr + cand->time_sub;
+    base = base * wf->freq_osr + cand->freq_sub;
+    base = base * wf->num_bins + cand->freq_offset;
+    float sum = 0;
+    int n = 0;
+    for (int s = 0; s < count; ++s)
+    {
+        const int block = cand->time_offset + s;
+        if (block < 0 || block >= wf->num_blocks) continue;
+        /* Stored as 2 * dB + 240 (monitor.c). */
+        sum += 0.5f * ((int)wf->mag[base + s * wf->block_stride + tones[first + s]] - 240);
+        n++;
+    }
+    return n > 0 ? sum / n : -1000.0f;
+}
+
+/* score <TAB> dt <TAB> freq <TAB> message, as nativeDecode returns it. */
+static void write_line(char* line, const known_message_t* k, const char* text)
+{
+    snprintf(line, kLineLength, "%d\t%.2f\t%.0f\t%s", k->score, k->time_sec, k->freq_hz, text);
+}
+
+/*
+ * A message decoded again, as g_known[same]. Near a place it was already decoded it is
+ * the same signal and is ignored, as before. Further away it is a separate copy: kept
+ * for nativeDecodeDeeper to take out, and if it is stronger than the entry, the entry
+ * takes its place, line included, so the row and its report are the real signal's.
+ * An entry from an earlier call has its line in Java already and stays as it is.
+ */
+static void note_copy(int same, const ftx_message_t* message, float time_sec, float freq_hz,
+                      float level_db, int score, float apart_hz, int first_known, char lines[][kLineLength])
+{
+    known_message_t* k = &g_known[same];
+    if (fabsf(freq_hz - k->freq_hz) < apart_hz) return;
+    for (int c = 0; c < g_copy_count; ++c)
+    {
+        if (g_copy_of[c] == same && fabsf(freq_hz - g_copies[c].freq_hz) < apart_hz) return;
+    }
+    if (g_copy_count >= kMaxCopies) return;
+
+    known_message_t copy = { *message, time_sec, freq_hz, level_db, -1, score };
+    if (same >= first_known && level_db > k->level_db)
+    {
+        /* Swap: the weaker place becomes the copy. */
+        known_message_t weaker = *k;
+        k->time_sec = copy.time_sec;
+        k->freq_hz = copy.freq_hz;
+        k->level_db = copy.level_db;
+        k->score = copy.score;
+        copy = weaker;
+        copy.line = -1;
+        if (k->line >= 0)
+        {
+            /* The text is the same message: keep what follows the third tab. */
+            const char* text = lines[k->line];
+            for (int tabs = 0; tabs < 3 && text != NULL; ++tabs)
+            {
+                text = strchr(text, '\t');
+                if (text != NULL) text++;
+            }
+            if (text != NULL)
+            {
+                char kept[FTX_MAX_MESSAGE_LENGTH];
+                snprintf(kept, sizeof(kept), "%s", text);
+                write_line(lines[k->line], k, kept);
+            }
+        }
+    }
+    g_copies[g_copy_count] = copy;
+    g_copy_of[g_copy_count] = same;
+    g_copy_count++;
 }
 
 /*
@@ -350,6 +463,11 @@ static int decode_window(const float* signal, int num_samples, int sampleRate, c
     }
 
     const ftx_waterfall_t* wf = &mon.wf;
+    /* A plain decode starts a new slot: its copies go with its messages. */
+    if (g_known_count == 0) g_copy_count = 0;
+    /* Lines written before this call have gone to Java and cannot be rewritten. */
+    const int first_known = g_known_count;
+    const float apart_hz = kCopyApartTones / mon.symbol_period; /* FT8 12.5 Hz, FT4 41.7 Hz */
     ftx_candidate_t candidates[kMaxCandidates];
     int num_candidates = ftx_find_candidates(wf, kMaxCandidates, candidates, kMinScore);
 
@@ -369,17 +487,29 @@ static int decode_window(const float* signal, int num_samples, int sampleRate, c
 
         /* Reject duplicates: the same transmission is usually found by several
            candidates at neighbouring time/frequency offsets. */
-        bool duplicate = false;
-        for (int i = 0; i < g_known_count && !duplicate; ++i)
+        int same = -1;
+        for (int i = 0; i < g_known_count && same < 0; ++i)
         {
-            duplicate = g_known[i].message.hash == message.hash &&
-                        0 == memcmp(g_known[i].message.payload, message.payload, sizeof(message.payload));
+            if (g_known[i].message.hash == message.hash &&
+                0 == memcmp(g_known[i].message.payload, message.payload, sizeof(message.payload)))
+            {
+                same = i;
+            }
         }
-        if (duplicate) continue;
+        const float level_db = signal_level_db(wf, cand, &message);
+        if (same >= 0)
+        {
+            note_copy(same, &message, time_sec, freq_hz, level_db, cand->score, apart_hz, first_known, lines);
+            continue;
+        }
 
-        g_known[g_known_count].message = message;
-        g_known[g_known_count].time_sec = time_sec;
-        g_known[g_known_count].freq_hz = freq_hz;
+        known_message_t* k = &g_known[g_known_count];
+        k->message = message;
+        k->time_sec = time_sec;
+        k->freq_hz = freq_hz;
+        k->level_db = level_db;
+        k->score = cand->score;
+        k->line = -1;
         g_known_count++;
 
         char text[FTX_MAX_MESSAGE_LENGTH];
@@ -389,8 +519,8 @@ static int decode_window(const float* signal, int num_samples, int sampleRate, c
             continue; /* unpacking failed: do not surface a half-read message */
         }
 
-        snprintf(lines[num_lines], kLineLength, "%d\t%.2f\t%.0f\t%s",
-                 cand->score, time_sec, freq_hz, text);
+        k->line = num_lines;
+        write_line(lines[num_lines], k, text);
         num_lines++;
     }
 
@@ -399,16 +529,21 @@ static int decode_window(const float* signal, int num_samples, int sampleRate, c
     return num_lines;
 }
 
-/* Take g_known[i] out of audio, in the protocol's own waveform. */
-static void subtract_known(float* audio, int num_samples, int i)
+/* Take a decoded signal out of audio, in the protocol's own waveform. */
+static void subtract_signal(float* audio, int num_samples, const known_message_t* k)
 {
     uint8_t tones[FT4_NN]; /* the longer of the two (105, FT8 79) */
     if (g_protocol == FTX_PROTOCOL_FT4)
-        ft4_encode(g_known[i].message.payload, tones);
+        ft4_encode(k->message.payload, tones);
     else
-        ft8_encode(g_known[i].message.payload, tones);
+        ft8_encode(k->message.payload, tones);
     /* Where the message starts: the decoder reads DT this much high (Ft8Decoder.DT_BIAS_SEC). */
-    ft8ok_subtract(audio, num_samples, tones, g_known[i].freq_hz, g_known[i].time_sec - dt_bias_sec());
+    ft8ok_subtract(audio, num_samples, tones, k->freq_hz, k->time_sec - dt_bias_sec());
+}
+
+static void subtract_known(float* audio, int num_samples, int i)
+{
+    subtract_signal(audio, num_samples, &g_known[i]);
 }
 
 /* A packed message's tones in the protocol in use: FT8's 79 (0-7) or FT4's 105 (0-3,
@@ -525,6 +660,7 @@ Java_com_ft8ok_dsp_Ft8Decoder_nativeDecodeDeeper(JNIEnv* env, jclass clazz,
     else
     {
         int done = 0;
+        int copies_done = 0;
         const int rounds = (*env)->GetArrayLength(env, looks);
         for (int round = 0; round < kMaxSubtractionRounds && round < rounds && !cut_short; ++round)
         {
@@ -540,6 +676,19 @@ Java_com_ft8ok_dsp_Ft8Decoder_nativeDecodeDeeper(JNIEnv* env, jclass clazz,
                 removed++;
             }
             done = before;
+            /* Every other place a message was decoded is a signal too: out with it, once. */
+            const int copies_before = g_copy_count;
+            for (int c = copies_done; c < copies_before && !cut_short; ++c)
+            {
+                if (now_ms() >= deadline)
+                {
+                    cut_short = 1;
+                    break;
+                }
+                subtract_signal(audio, num_samples, &g_copies[c]);
+                removed++;
+            }
+            copies_done = copies_before;
             /* A look takes about as long as the last one did: do not start one that cannot finish. */
             if (cut_short || now_ms() + g_decode_ms >= deadline)
             {

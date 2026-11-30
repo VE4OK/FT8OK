@@ -295,11 +295,36 @@ class LiveRxPipelineTest {
     }
 
     @Test
-    fun `two stations sending the same text on different frequencies are both kept`() {
+    fun `a message that moves one decoder step across a 10 Hz edge is still the same message`() {
+        // FT8's step is 3.125 Hz, FT4's 10.4 Hz: the old 10 Hz buckets split both.
+        for ((first, later) in listOf(1239 to 1242, 1236 to 1246)) {
+            val h = Harness()
+            h.decodes = listOf(decode("CQ W3XAA EM13", first))
+            h.pumpAt(slotStart, 11_900)
+            h.decodes = listOf(decode("CQ W3XAA EM13", later))
+            h.pumpAt(slotStart, 13_600)
+            assertEquals(listOf(first), h.updates.flatMap { it.newDecodes }.map { it.frequencyHz })
+        }
+    }
+
+    @Test
+    fun `the same text twice in a slot shows once, at the frequency found first`() {
+        // As WSJT-X (`allmessages` in ft8_decode.f90): text only. Covers a spur copy of
+        // one signal, and two transmitters under one call sending the same CQ.
         val h = Harness()
-        h.decodes = listOf(decode("CQ W3XAA EM13", 1000), decode("CQ W3XAA EM13", 2000))
+        h.decodes = listOf(decode("CQ W3XAA EM13", 1000), decode("CQ W3XAA EM13", 1120))
         h.pumpAt(slotStart, 11_900)
-        assertEquals(2, h.updates[0].newDecodes.size)
+        assertEquals(listOf(1000), h.updates[0].newDecodes.map { it.frequencyHz })
+    }
+
+    @Test
+    fun `different messages from one call on several frequencies are all kept`() {
+        // A DXpedition sending a stream per caller, 60 Hz apart.
+        val h = Harness()
+        val streams = listOf(decode("K1ABC W3XAA R-02", 1000), decode("K2DEF W3XAA R+04", 1060))
+        h.decodes = streams
+        h.pumpAt(slotStart, 11_900)
+        assertEquals(streams, h.updates[0].newDecodes)
     }
 
     @Test

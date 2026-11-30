@@ -4,6 +4,8 @@
 
 One USB cable gives the phone a serial port (CI-V) and a sound card, both inside the IC-7300.
 
+When the radio is plugged in, Android lists FT8OK and FT4OK among the apps that can open it. The app declares the IC-7300's CAT chip (CP2102, `0x10C4:0xEA60`). That ID is the chip's generic one, so any CP2102 device offers the app too. Android's documentation says an app chosen there has access to the device until it is unplugged, with no separate USB dialog, and **Always** opens it on every plug-in. A plug-in while the app is open goes to the running app, never a second copy. **On air** for the sheet, **Just once** (no USB dialog) and a plug-in while the app is open; **Code** for Always.
+
 At connect the app tries 115200, 19200, 38400, 57600, 9600 and 4800 baud, at the radio's address 94h and then the broadcast address. A radio that doesn't answer takes about 5 seconds to give up on. It then asks for frequency, mode, data mode and the SSB-D transmit passband.
 
 The radio doesn't announce changes made over CI-V, so **every field the app sets is read back**:

@@ -223,6 +223,9 @@ class MainActivity : ComponentActivity() {
             main.post { entities = table }
         }.start()
         registerUsbPermissionReceiver()
+        if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            events.add("started by Android: radio plugged in")
+        }
 
         setContent {
             var granted by remember { mutableStateOf(hasRecordAudio()) }
@@ -655,6 +658,19 @@ class MainActivity : ComponentActivity() {
                     rig.disconnect()
                 }
             }
+        }
+    }
+
+    /**
+     * The radio was plugged in while we were already running, and Android brought
+     * us forward for it (singleTask). Android has paused us first, so
+     * onResume follows and connects; nothing more to do here than note it.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+            events.add("radio plugged in: opened by Android")
         }
     }
 

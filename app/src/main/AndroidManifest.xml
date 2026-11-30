@@ -27,16 +27,30 @@
              Android would otherwise do on these changes (dark mode at sunset, a
              split-screen resize, a keyboard or dock, a new mobile network) ended the
              contact in progress. Compose redraws for them by itself.
+
+             USB_DEVICE_ATTACHED: plugging in the radio lists the app in Android's
+             "Open with" sheet. singleTask, because that intent
+             arrives with NEW_TASK: in the default launch mode, a plug-in while the
+             app is open would start a SECOND copy of this activity, with its own
+             audio capture and its own TX. singleTask hands it to onNewIntent
+             instead.
         -->
         <activity
             android:name=".MainActivity"
             android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density|fontScale"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
         </activity>
     </application>
 

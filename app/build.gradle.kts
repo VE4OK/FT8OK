@@ -26,8 +26,8 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         // versionCode = major * 100 + minor * 10 + patch: 1.0 = 100, 1.1 = 110. It must
         // only ever go up, or Android refuses the update.
-        versionCode = 100
-        versionName = "1.0"
+        versionCode = 110
+        versionName = "1.1"
     }
 
     /*

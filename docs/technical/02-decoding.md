@@ -44,7 +44,9 @@ At most about 4% of the extra messages on the recording could not be confirmed, 
 
 ## Duplicates
 
-A message counts once per slot, in the pass that first found it, using the text and a 10 Hz frequency bucket. Being a bucket, the same message found either side of a bucket edge shows as two rows about 3 Hz apart. This has been seen occasionally and is not fixed.
+A message counts once per slot, by its text alone, at the frequency of the pass that first found it, as in WSJT-X. A later pass, with more audio, can find the same signal one decoder step away (3.1 Hz on FT8, 10.4 Hz on FT4). Before rev 106 a 10 Hz frequency bucket split such pairs into two rows. Different messages from one call on several frequencies, such as a DXpedition's streams to several callers, are different text, so each one shows. Two transmitters sending the identical message in the same slot show as one row. (Code)
+
+Some stations' signals carry copies of their message about 120 Hz either side, 20 dB or more weaker. The decoder can rank a copy ahead of the real signal, because its ranking rewards a clean signal rather than a strong one. Within one look, the decoder keeps the strongest copy as the row, so the frequency and the report we send are the real signal's. Every copy is also taken out of the audio before subtraction looks again, so stations beside them can be found. A row from an earlier pass that saw only a copy is not moved. (Bench)
 
 ## A priori: the partner's possible replies
 
@@ -55,7 +57,7 @@ Each FT8 message is sent as 174 bits. Right after the second look, FT8OK builds 
 - the normal decoder and subtraction did not hear the partner at all in that slot;
 - at most **35** of the 174 bits disagree (a chosen threshold);
 - a "decoy" test, the same with a fake callsign in place of ours, disagrees in more than 35;
-- no other message to us was decoded within 60 Hz (another caller's reply to us there came within 40 on the bench);
+- no other message to us was decoded within 20 Hz. The list searches 15 Hz either side of the partner's spot. On the bench, another caller's reply to us within that range came within 37 of matching as the partner, within 41 at 20 Hz, and from 25 Hz out it scored like noise;
 - it is a message from the partner to us, and both calls are plain (as in WSJT-X).
 
 A reply found this way is shown with an asterisk after the message, `VE4OK IV3XAA R-12 *`, and from there is treated like any other decode: the contact moves on, and a found `RR73` or `73` completes it. Its report is measured on the cleaned audio, or -24 when nothing there can be measured. Any other decode the spectrum cannot measure (about 1 in 100, mostly weak ones found by subtraction) shows `-` for its report, and the exchange treats it as -24 (**Code**, rev 90). `decodes.log` marks it `list` in the pass column, and `events.log` gets a `reply list: heard ...` line.

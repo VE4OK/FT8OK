@@ -87,7 +87,7 @@ class ReplyWatch(private val mode: Mode) {
      *    own traffic to someone else matches the list too well, 4zv step 1);
      *  - at most [ACT_MAX_HARD] of the 174 bits disagree, and more than that for the decoy;
      *  - no message to us was decoded within [OTHER_CALLER_HZ] of the spot: another
-     *    station's reply to us there matched as the partner at 40 on the bench;
+     *    station's reply to us there matched as the partner at 37 on the bench;
      *  - it is a message from the partner to us.
      * [heardSoFar] is everything decoded in the slot.
      */
@@ -119,9 +119,11 @@ class ReplyWatch(private val mode: Mode) {
 
         /**
          * A message to us decoded this close to the partner's spot stops the list
-         * acting: the list looks 15 Hz either way, and a signal is 50 Hz wide. A chosen default.
+         * acting. The list looks 15 Hz either way, so within that it can line up on the
+         * other caller's tones: on the bench such replies came within 37 at 0-15 Hz,
+         * 41 at 20 Hz, and from 25 Hz out scored like noise (46 and up).
          */
-        const val OTHER_CALLER_HZ = 60
+        const val OTHER_CALLER_HZ = 20
 
         /**
          * Tried in our place on every test. Nobody sends to it, so a match on it says how

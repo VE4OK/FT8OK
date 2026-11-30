@@ -427,22 +427,22 @@ class LiveRxPipeline(
         const val SAMPLE_RATE = 12_000
 
         /**
-         * How much the same message may move in frequency between passes and still
-         * be the same message. Comfortably inside FT8's 50 Hz signal width, so two
-         * genuinely different stations are never merged.
-         */
-        const val DEDUP_TOLERANCE_HZ = 10
-
-        /**
          * The report for a reply the list found when the audio left after the second
          * look shows no measurable signal: the bottom of the FT8 scale, where such a
          * reply is. A chosen default.
          */
         const val LISTED_REPORT_DB = -24.0
 
-        /** Also the key of [SlotUpdate.snrByMessage], so the two cannot drift apart. */
-        fun dedupKey(d: Decode): String =
-            "${d.message}@${d.frequencyHz / DEDUP_TOLERANCE_HZ}"
+        /**
+         * The same message text counts once per slot, wherever it was heard, as in
+         * WSJT-X (`allmessages` in `ft8_decode.f90`). A later pass with more audio can
+         * land one decoder step away (3.125 Hz FT8, 10.4 Hz FT4), so any frequency
+         * bucket splits some of them. Different messages from one call on several
+         * frequencies (a DXpedition's streams) are different text and all kept.
+         *
+         * Also the key of [SlotUpdate.snrByMessage], so the two cannot drift apart.
+         */
+        fun dedupKey(d: Decode): String = d.message
 
         /**
          * How much to trust one measurement relative to the others in its slot.

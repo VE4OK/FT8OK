@@ -31,7 +31,6 @@ Tested on phones running **Android 10, 13 and 15**, all 64-bit ARM. 32-bit and x
 | A phone refusing the volume pin doesn't stop TX | Undecided |
 | Other apps' sounds can reach the radio | Use Do Not Disturb |
 | The phone can't charge while the radio is on its USB port | Powered hub untested |
-| Duplicate rows about 3 Hz apart | Occasional, not fixed |
 | A failed or refused transmission counts as a try | Code behaviour |
 | A CQ-run station that repeats its R-report after being closed could be logged a second time | Inferred from code, not seen |
 | FT4: the decoder loses some signals starting 0.30-0.45 s late | Bench, not investigated |
